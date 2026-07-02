@@ -402,9 +402,9 @@ def main(page: ft.Page):
         chave = (campo_api_key.value or "").strip()
         if chave:
             salvar_chave(chave)
-            adicionar_mensagem("Sistema", "✅ Chave da API salva permanentemente no seu computador.", ft.Colors.GREEN)
+            mostrar_resposta("✅ Chave da API salva permanentemente no seu computador.", "#00E5FF")
         else:
-            adicionar_mensagem("Sistema", "⚠️ O campo da chave está vazio.", ft.Colors.AMBER)
+            mostrar_resposta("⚠️ O campo da chave está vazio.", "#FF9100")
         page.update()
 
     chave_salva = ler_chave_salva() or os.environ.get("GROQ_API_KEY", "")
