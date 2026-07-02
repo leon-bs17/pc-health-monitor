@@ -26,7 +26,6 @@ import time
 from collections import deque
 
 import flet as ft
-import flet_charts as fch
 import psutil
 import requests
 
@@ -354,51 +353,6 @@ def main(page: ft.Page):
         col={"sm": 12, "md": 6, "lg": 3},
     )
 
-    # ----- Gráfico de histórico da CPU -----
-    historico_cpu = deque([0] * HISTORY_SIZE, maxlen=HISTORY_SIZE)
-
-    grafico_cpu = fch.LineChart(
-        data_series=[
-            fch.LineChartData(
-                points=[fch.LineChartDataPoint(i, v) for i, v in enumerate(historico_cpu)],
-                stroke_width=3,
-                color="#00E5FF",  # Ciano Neon
-                curved=True,
-                rounded_stroke_cap=True,
-                below_line=True,
-                below_line_gradient=ft.LinearGradient(
-                    begin=ft.alignment.Alignment(0, -1),
-                    end=ft.alignment.Alignment(0, 1),
-                    colors=[
-                        ft.Colors.with_opacity(0.15, "#00E5FF"),
-                        ft.Colors.with_opacity(0.0, "#00E5FF"),
-                    ]
-                )
-            )
-        ],
-        min_y=0,
-        max_y=100,
-        min_x=0,
-        max_x=HISTORY_SIZE - 1,
-        expand=True,
-        height=180,
-    )
-
-    container_grafico = ft.Container(
-        content=ft.Column(
-            [
-                ft.Text("Histórico de CPU (últimos segundos)", size=13, weight=ft.FontWeight.W_600, color="#94A3B8"),
-                grafico_cpu,
-            ]
-        ),
-        padding=20,
-        border_radius=16,
-        bgcolor="#0F1322",
-        border=ft.Border.all(1, "#1B2236"),
-        shadow=ft.BoxShadow(blur_radius=12, color=ft.Colors.with_opacity(0.15, ft.Colors.BLACK)),
-        margin=ft.Margin.only(top=16, bottom=16),
-    )
-
     # ----- Lista de top processos -----
     lista_processos = ft.Column(spacing=6)
     container_processos = ft.Container(
@@ -455,10 +409,13 @@ def main(page: ft.Page):
 
     chave_salva = ler_chave_salva() or os.environ.get("GROQ_API_KEY", "")
 
+    def ao_alterar_chave(e):
+        chave = (campo_api_key.value or "").strip()
+        if chave:
+            salvar_chave(chave)
+
     campo_api_key = ft.TextField(
-        label="Chave da API Groq (GROQ_API_KEY)",
-        password=True,
-        can_reveal_password=True,
+        label="Chave da API Groq (Salva automaticamente)",
         value=chave_salva,
         expand=True,
         dense=True,
@@ -468,6 +425,7 @@ def main(page: ft.Page):
         cursor_color="#1F8EFA",
         label_style=ft.TextStyle(color="#94A3B8"),
         on_submit=confirmar_api_key,
+        on_change=ao_alterar_chave,
     )
 
     botao_salvar_key = ft.ElevatedButton(
@@ -481,7 +439,7 @@ def main(page: ft.Page):
 
     texto_specs = ft.Text("Detectando hardware...", size=12, italic=True, color="#94A3B8")
 
-    coluna_mensagens = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, height=260)
+    texto_resposta = ft.Text("", size=13, selectable=True, color="#E2E8F0")
 
     indicador_carregando = ft.ProgressRing(width=16, height=16, visible=False)
 
@@ -489,6 +447,10 @@ def main(page: ft.Page):
         ref=campo_pergunta_ref,
         label="Pergunte algo sobre seu hardware (ex: 'devo trocar minha RAM?')",
         expand=True,
+        multiline=True,
+        min_lines=1,
+        max_lines=5,
+        shift_enter=True,
         dense=True,
         border_radius=10,
         border_color="#1B2236",
@@ -498,45 +460,10 @@ def main(page: ft.Page):
         on_submit=lambda e: enviar_pergunta(e),
     )
 
-    def adicionar_mensagem(remetente: str, texto: str, cor: str):
-        # Mapeia as bolhas de chat para cores e estilos mais modernos e distintos
-        if remetente == "Você":
-            bg_color = ft.Colors.with_opacity(0.1, "#1F8EFA")
-            border_color = "#1F8EFA"
-            text_color = "#E2E8F0"
-        elif remetente == "Assistente de Hardware":
-            bg_color = ft.Colors.with_opacity(0.1, "#00E5FF")
-            border_color = "#00E5FF"
-            text_color = "#E2E8F0"
-        else: # Sistema
-            bg_color = "#161B2B"
-            border_color = "#1B2236"
-            text_color = "#94A3B8"
-
-        coluna_mensagens.controls.append(
-            ft.Container(
-                content=ft.Column(
-                    [
-                        ft.Text(remetente, size=10, weight=ft.FontWeight.W_700, color=cor),
-                        ft.Text(texto, size=13, selectable=True, color=text_color),
-                    ],
-                    spacing=3,
-                ),
-                padding=12,
-                border_radius=12,
-                bgcolor=bg_color,
-                border=ft.Border.all(1, border_color),
-                margin=ft.margin.only(bottom=2),
-            )
-        )
+    def mostrar_resposta(texto: str, cor: str):
+        texto_resposta.value = texto
+        texto_resposta.color = cor
         page.update()
-        # Rola o chat para baixo automaticamente ao receber nova mensagem.
-        # Usamos delta (deslocamento relativo grande) em vez de offset=-1,
-        # pois offset=-1 não significa "fim" no Flet e pode lançar exceção.
-        try:
-            coluna_mensagens.scroll_to(delta=99999, duration=300)
-        except Exception:
-            pass
 
     def enviar_pergunta(e):
         pergunta = (campo_pergunta.value or "").strip()
@@ -545,16 +472,15 @@ def main(page: ft.Page):
 
         api_key = (campo_api_key.value or "").strip()
         if not api_key:
-            adicionar_mensagem(
-                "Sistema",
+            mostrar_resposta(
                 "⚠️ Cole sua chave da API Groq no campo acima antes de perguntar "
                 "(crie uma gratuitamente em console.groq.com/keys).",
-                ft.Colors.RED,
+                "#FF9100",
             )
             return
 
         campo_pergunta.value = ""
-        adicionar_mensagem("Você", pergunta, ft.Colors.BLUE)
+        mostrar_resposta("⏳ Aguardando resposta...", "#94A3B8")
         indicador_carregando.visible = True
         page.update()
 
@@ -563,25 +489,23 @@ def main(page: ft.Page):
                 resposta = perguntar_ao_groq(pergunta, specs_hardware, api_key, historico_chat)
                 historico_chat.append({"role": "user", "content": pergunta})
                 historico_chat.append({"role": "assistant", "content": resposta})
-                # mantém o histórico enxuto para não estourar o contexto da API
                 if len(historico_chat) > MAX_MENSAGENS_HISTORICO:
                     del historico_chat[: len(historico_chat) - MAX_MENSAGENS_HISTORICO]
-                adicionar_mensagem("Assistente de Hardware", resposta, ft.Colors.GREEN)
+                mostrar_resposta(resposta, "#E2E8F0")
             except requests.exceptions.HTTPError as erro:
                 detalhe = ""
                 try:
                     detalhe = erro.response.json().get("error", {}).get("message", "")
                 except Exception:
                     pass
-                adicionar_mensagem(
-                    "Sistema",
+                mostrar_resposta(
                     f"⚠️ Erro na API Groq (status {erro.response.status_code}). {detalhe}",
-                    ft.Colors.RED,
+                    "#FF1744",
                 )
             except requests.exceptions.RequestException as erro:
-                adicionar_mensagem("Sistema", f"⚠️ Falha de conexão com a Groq: {erro}", ft.Colors.RED)
+                mostrar_resposta(f"⚠️ Falha de conexão com a Groq: {erro}", "#FF1744")
             except Exception as erro:
-                adicionar_mensagem("Sistema", f"⚠️ Erro inesperado: {type(erro).__name__}: {erro}", ft.Colors.RED)
+                mostrar_resposta(f"⚠️ Erro inesperado: {type(erro).__name__}: {erro}", "#FF1744")
             finally:
                 indicador_carregando.visible = False
                 page.update()
@@ -607,8 +531,8 @@ def main(page: ft.Page):
                 ),
                 ft.Row([campo_api_key, botao_salvar_key], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
                 texto_specs,
-                coluna_mensagens,
                 ft.Row([campo_pergunta, indicador_carregando, botao_enviar], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                texto_resposta,
             ],
             spacing=12,
         ),
@@ -631,7 +555,6 @@ def main(page: ft.Page):
         ),
         ft.Container(height=10),
         ft.ResponsiveRow([card_cpu, card_ram, card_disco, card_rede]),
-        container_grafico,
         container_processos,
         container_assistente,
     )
@@ -684,10 +607,6 @@ def main(page: ft.Page):
         barra_cpu.value = uso_cpu / 100
         barra_cpu.color = cor_por_uso(uso_cpu)
 
-        historico_cpu.append(uso_cpu)
-        grafico_cpu.data_series[0].points = [
-            fch.LineChartDataPoint(i, v) for i, v in enumerate(historico_cpu)
-        ]
 
         # RAM
         ram = psutil.virtual_memory()
@@ -744,7 +663,7 @@ def main(page: ft.Page):
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN
                 ),
-                padding=ft.padding.only(left=8, right=8, top=6, bottom=6),
+                padding=ft.Padding.only(left=8, right=8, top=6, bottom=6),
                 bgcolor="#161B2B",
                 border_radius=8,
             )
